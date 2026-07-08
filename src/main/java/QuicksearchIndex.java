@@ -7,7 +7,7 @@ public class QuicksearchIndex<V> {
     /**
      * The inverted index contains all of the n-grams that points to a set of documents such that the key of the documents contains the n-grams
     **/
-    private final HashMap<String, HashSet<V>> invertedIndex;
+    private final HashMap<String, HashSet<Integer>> invertedIndex;
 
     /**
      * The list contains an ordered version of all documents
@@ -182,10 +182,12 @@ public class QuicksearchIndex<V> {
             return false;
         }
 
+        int docId = this.list.size() - 1;
+
         for (String gram : getNGrams(this.filter.filter(this.getKey.get(document)))) {
             this.invertedIndex
                 .computeIfAbsent(gram, k -> new HashSet<>())
-                .add(document);
+                .add(docId);
         }
 
         return true;
@@ -197,12 +199,14 @@ public class QuicksearchIndex<V> {
      * @return true if this list contained the specified element
      */
     public boolean remove(V document) {
+        int docId = this.list.indexOf(document);
+
         if (!this.list.remove(document)) {
             return false;
         }
 
         for (String gram : getNGrams(this.filter.filter(this.getKey.get(document)))) {
-            this.invertedIndex.get(gram).remove(document);
+            this.invertedIndex.get(gram).remove(docId);
         }
 
         return true;
@@ -249,10 +253,10 @@ public class QuicksearchIndex<V> {
         }
 
         // Analysis
-        Set<V> candidates = findCandidates(filteredSubstring);
+        Stream<V> candidates = findCandidates(filteredSubstring);
 
         // Synthesis
-        return candidates.stream()
+        return candidates
             .filter(candidate -> this.filter.filter(getKey.get(candidate)).contains(filteredSubstring))
             .collect(Collectors.toSet());
     }
@@ -274,7 +278,7 @@ public class QuicksearchIndex<V> {
                 .filter(document -> this.filter.filter(getKey.get(document)).contains(filteredSubstring));
         }
 
-        return findCandidates(filteredSubstring).stream()
+        return findCandidates(filteredSubstring)
             .filter(document -> this.filter.filter(getKey.get(document)).contains(filteredSubstring));
     }
 
@@ -287,35 +291,36 @@ public class QuicksearchIndex<V> {
         return getNGrams(this.filter.filter(text));
     }
 
-    private Set<V> findCandidates(String substring) {
+    private Stream<V> findCandidates(String substring) {
         Set<String> nGrams = getNGrams(substring);
 
         if (nGrams.isEmpty()) {
-            return Set.of();
+            return Stream.of();
         }
 
         // for every nGram only keep documents containing nGram
         Iterator<String> iterator = nGrams.iterator();
 
-        Set<V> first = this.invertedIndex.get(iterator.next());
+        Set<Integer> first = this.invertedIndex.get(iterator.next());
 
         if (first == null) {
-            return Set.of();
+            return Stream.of();
         }
 
-        Set<V> candidates = new HashSet<>(first);
+        Set<Integer> candidates = new HashSet<>(first);
 
         while (iterator.hasNext()) {
-            Set<V> documents = this.invertedIndex.get(iterator.next());
+            Set<Integer> documents = this.invertedIndex.get(iterator.next());
 
             if (documents == null) {
-                return Set.of();
+                return Stream.of();
             }
 
             candidates.retainAll(documents);
         }
 
-        return candidates;
+        // convert to documents afterwards
+        return candidates.stream().map(docId -> this.list.get(docId));
     }
 
     private Set<String> getNGrams(String text) {
