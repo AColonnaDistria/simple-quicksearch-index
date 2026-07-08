@@ -1,13 +1,16 @@
-import java.io.Serializable;
+package quicksearch;
+
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 
 public class QuicksearchIndex<V> {
     /**
      * The inverted index contains all of the n-grams that points to a set of documents such that the key of the documents contains the n-grams
     **/
-    private final HashMap<String, HashSet<Integer>> invertedIndex;
+    private final HashMap<String, IntOpenHashSet> invertedIndex;
 
     /**
      * The list contains an ordered version of all documents
@@ -186,7 +189,7 @@ public class QuicksearchIndex<V> {
 
         for (String gram : getNGrams(this.filter.filter(this.getKey.get(document)))) {
             this.invertedIndex
-                .computeIfAbsent(gram, k -> new HashSet<>())
+                .computeIfAbsent(gram, k -> new IntOpenHashSet())
                 .add(docId);
         }
 
@@ -301,16 +304,16 @@ public class QuicksearchIndex<V> {
         // for every nGram only keep documents containing nGram
         Iterator<String> iterator = nGrams.iterator();
 
-        Set<Integer> first = this.invertedIndex.get(iterator.next());
+        IntOpenHashSet first = this.invertedIndex.get(iterator.next());
 
         if (first == null) {
             return Stream.of();
         }
 
-        Set<Integer> candidates = new HashSet<>(first);
+        IntOpenHashSet candidates = new IntOpenHashSet(first);
 
         while (iterator.hasNext()) {
-            Set<Integer> documents = this.invertedIndex.get(iterator.next());
+            IntOpenHashSet documents = this.invertedIndex.get(iterator.next());
 
             if (documents == null) {
                 return Stream.of();

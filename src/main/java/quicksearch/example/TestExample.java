@@ -1,6 +1,7 @@
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
+package quicksearch.example;
+
+import quicksearch.QuicksearchIndex;
+
 import java.util.Random;
 import java.util.Scanner;
 
