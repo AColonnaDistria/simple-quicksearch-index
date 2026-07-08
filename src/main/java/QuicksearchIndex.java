@@ -1,0 +1,332 @@
+import java.io.Serializable;
+import java.util.*;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+public class QuicksearchIndex<V> {
+    /**
+     * The inverted index contains all of the n-grams that points to a set of documents such that the key of the documents contains the n-grams
+    **/
+    private final HashMap<String, HashSet<V>> invertedIndex;
+
+    /**
+     * The list contains an ordered version of all documents
+     **/
+    private final ArrayList<V> list;
+
+    /**
+     * GetKey is a lambda expression/functional interface that associates to each document its key (of type String).
+     **/
+    private final GetKey<V> getKey;
+
+    /**
+     * The filter acts as a normalizer to string search fields applied both at indexing and query time.
+     **/
+    private final Filter filter;
+
+    /**
+     * The size of the n-grams is the string length of the n-grams stored in the index.
+     * By default, nGramSize = 3 but this can be finetuned by the user depending on the profile of their data.
+     **/
+    private final int nGramSize;
+
+    /**
+     * GetKey<V> is the lambda expression/functional interface that associates to each document of type V its searchable String key
+     * Example : document -> document.id
+     */
+    @FunctionalInterface
+    public interface GetKey<V> {
+        String get(V document);
+    }
+
+    /**
+     * Filter is the lambda expression/functional interface that normalizes the text at index time and query time
+     * Example : s -> s.toLowercase().trim()
+     *           s -> Normalizer.normalize(s, Normalizer.Form.NFD)
+     */
+    @FunctionalInterface
+    public interface Filter {
+        String filter(String s);
+    }
+
+    /**
+     * Creates a QuicksearchIndex with nGramSize = 3, no filter and associates as a key to each document its string representation using toString()
+     */
+    private QuicksearchIndex() {
+        this(Object::toString);
+    }
+
+    /**
+     * Creates a QuicksearchIndex with nGramSize = 3 and no filter
+     * @param getKey associates to each document of type V its searchable String key
+     */
+    private QuicksearchIndex(GetKey<V> getKey) {
+        this(getKey, 3,  s -> s);
+    }
+
+    /**
+     * Creates a QuicksearchIndex with no filter
+     * @param getKey associates to each document of type V its searchable String key
+     * @param nGramSize size of the n-grams stored in the index
+     */
+    private QuicksearchIndex(GetKey<V> getKey, int nGramSize) {
+        this(getKey, nGramSize, s -> s);
+    }
+
+    /**
+     *
+     * @param getKey associates to each document of type V its searchable String key
+     * @param filter is the lambda expression/functional interface that normalizes the text at index time and query time
+     *  Example : s -> s.toLowercase().trim()
+     *            s -> Normalizer.normalize(s, Normalizer.Form.NFD)
+     */
+    private QuicksearchIndex(GetKey<V> getKey, Filter filter) {
+        this(getKey, 3,  filter);
+    }
+
+    /**
+     *
+     * @param getKey associates to each document of type V its searchable String key
+     * @param nGramSize size of the n-grams stored in the index
+     * @param filter is the lambda expression/functional interface that normalizes the text at index time and query time
+     *  Example : s -> s.toLowercase().trim()
+     *            s -> Normalizer.normalize(s, Normalizer.Form.NFD)
+     */
+    private QuicksearchIndex(GetKey<V> getKey, int nGramSize, Filter filter) {
+        if (getKey == null) {
+            throw new NoSuchElementException("getKey cannot be null");
+        }
+
+        if (filter == null) {
+            throw new NoSuchElementException("filter cannot be null");
+        }
+
+        if (nGramSize <= 0) {
+            throw new NoSuchElementException("nGramSize should at least be greater or equal than 1");
+        }
+
+        this.invertedIndex = new HashMap<>();
+        this.getKey = getKey;
+        this.list = new ArrayList<>();
+        this.nGramSize = nGramSize;
+        this.filter = filter;
+    }
+
+    public static <V> Builder<V> builder() {
+        return new Builder<>();
+    }
+
+    public static class Builder<V> {
+        private GetKey<V> getKey = Object::toString;
+        private Filter filter = s -> s;
+        private int nGramSize = 3;
+
+        /**
+         * Sets the key mapping between document to search key.
+         * @param getKey associates to each document of type V its searchable String key. By default, getKey is Object::toString()
+         * @return the builder.
+         */
+        public Builder<V> keyMapping(GetKey<V> getKey) {
+            this.getKey = getKey;
+            return this;
+        }
+
+        /**
+         * Sets the filter that normalizes the text at index and query time.
+         * @param filter is the lambda expression/functional interface that normalizes the text at index time and query time. By default, filter is identity.
+         * @return the builder.
+         */
+        public Builder<V> filter(Filter filter) {
+            this.filter = filter;
+            return this;
+        }
+
+
+        /**
+         * Sets the length of the n-gram stored in the inverted index.
+         * @param nGramSize is the size of the n-grams stored in the index
+         * @return the builder
+         */
+        public Builder<V> nGramSize(int nGramSize) {
+            this.nGramSize = nGramSize;
+            return this;
+        }
+
+        /**
+         * Builds the index object.
+         * @return a QuicksearchIndex<V> with options provided in the builder.
+         */
+        public QuicksearchIndex<V> build() {
+            return new QuicksearchIndex<>(
+                getKey,
+                nGramSize,
+                filter
+            );
+        }
+    }
+
+    /**
+     * @return an unmodifiable version of the List of documents
+     */
+    public List<V> asList() {
+        return Collections.unmodifiableList(list);
+    }
+
+    /**
+     * Adds a document to the index.
+     * @param document the document to add to the search index. String key of the document is normalized using the filter.
+     * @return true if the underlying list collection changed.
+     */
+    public boolean add(V document) {
+        if (!this.list.add(document)) {
+            return false;
+        }
+
+        for (String gram : getNGrams(this.filter.filter(this.getKey.get(document)))) {
+            this.invertedIndex
+                .computeIfAbsent(gram, k -> new HashSet<>())
+                .add(document);
+        }
+
+        return true;
+    }
+
+    /**
+     * Removes a document from the index
+     * @param document the document to remove from the index
+     * @return true if this list contained the specified element
+     */
+    public boolean remove(V document) {
+        if (!this.list.remove(document)) {
+            return false;
+        }
+
+        for (String gram : getNGrams(this.filter.filter(this.getKey.get(document)))) {
+            this.invertedIndex.get(gram).remove(document);
+        }
+
+        return true;
+    }
+
+    /**
+     * Removes all documents
+     */
+    public void clear() {
+        this.list.clear();
+        this.invertedIndex.clear();
+    }
+
+    /**
+     * Checks if the index is empty
+     */
+    public boolean isEmpty() {
+        return this.list.isEmpty();
+    }
+
+    /**
+     * @return a sequential Stream over the elements of the index
+     */
+    public Stream<V> stream() {
+        return this.list.stream();
+    }
+
+    /**
+     * Makes an efficient search using the inverted index if the substring has a length greater or equal than nGramSize.
+     * It has two phases: generates a set of candidates with matching the n-grams in the inverted index, then proceeds to verify each candidate.
+     * Otherwise, if the length of normalized substring is less than nGramSize, fallback to linear search.
+     *
+     * @param substring the substring to search in the index. Normalized by the filter.
+     * @return a set of all the documents that contains the substring
+     */
+    public Set<V> find(String substring) {
+        String filteredSubstring = this.filter.filter(substring);
+
+        // Fallback
+        if (filteredSubstring.length() < nGramSize) {
+            return list.stream()
+                .filter(document -> this.filter.filter(getKey.get(document)).contains(filteredSubstring))
+                .collect(Collectors.toSet());
+        }
+
+        // Analysis
+        Set<V> candidates = findCandidates(filteredSubstring);
+
+        // Synthesis
+        return candidates.stream()
+            .filter(candidate -> this.filter.filter(getKey.get(candidate)).contains(filteredSubstring))
+            .collect(Collectors.toSet());
+    }
+
+
+    /**
+     * Makes an efficient search as a Stream<V> >using the inverted index if the substring has a length greater or equal than nGramSize.
+     * It has two phases: generates a set of candidates with matching the n-grams in the inverted index, then proceeds to verify each candidate.
+     * Otherwise, if the length of normalized substring is less than nGramSize, fallback to linear search.
+     *
+     * @param substring the substring to search in the index. Normalized by the filter.
+     * @returna a sequential Stream<V> of all the documents that contains the substring
+     */
+    public Stream<V> findStream(String substring) {
+        String filteredSubstring = this.filter.filter(substring);
+
+        if (filteredSubstring.length() < nGramSize) {
+            return list.stream()
+                .filter(document -> this.filter.filter(getKey.get(document)).contains(filteredSubstring));
+        }
+
+        return findCandidates(filteredSubstring).stream()
+            .filter(document -> this.filter.filter(getKey.get(document)).contains(filteredSubstring));
+    }
+
+    /**
+     * Analyzes the text after normalization. Gives the set of all n-grams for the given text.
+     * @param text is the String to analyze
+     * @return the set of n-grams for the given text after normalization
+     */
+    public Set<String> analyze(String text) {
+        return getNGrams(this.filter.filter(text));
+    }
+
+    private Set<V> findCandidates(String substring) {
+        Set<String> nGrams = getNGrams(substring);
+
+        if (nGrams.isEmpty()) {
+            return Set.of();
+        }
+
+        // for every nGram only keep documents containing nGram
+        Iterator<String> iterator = nGrams.iterator();
+
+        Set<V> first = this.invertedIndex.get(iterator.next());
+
+        if (first == null) {
+            return Set.of();
+        }
+
+        Set<V> candidates = new HashSet<>(first);
+
+        while (iterator.hasNext()) {
+            Set<V> documents = this.invertedIndex.get(iterator.next());
+
+            if (documents == null) {
+                return Set.of();
+            }
+
+            candidates.retainAll(documents);
+        }
+
+        return candidates;
+    }
+
+    private Set<String> getNGrams(String text) {
+        Set<String> nGrams = new HashSet<>();
+
+        for (int i = 0; i <= text.length() - nGramSize; i++) {
+            String gram = text.substring(i, i + nGramSize);
+
+            nGrams.add(gram);
+        }
+
+        return nGrams;
+    }
+}
