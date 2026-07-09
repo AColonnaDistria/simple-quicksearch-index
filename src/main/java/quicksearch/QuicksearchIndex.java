@@ -5,12 +5,14 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 public class QuicksearchIndex<V> {
     /**
      * The inverted index contains all of the n-grams that points to a set of documents such that the key of the documents contains the n-grams
     **/
-    private final HashMap<String, IntOpenHashSet> invertedIndex;
+    private final HashMap<Long, IntOpenHashSet> invertedIndex;
 
     /**
      * The list contains an ordered version of all documents
@@ -31,7 +33,7 @@ public class QuicksearchIndex<V> {
      * The size of the n-grams is the string length of the n-grams stored in the index.
      * By default, nGramSize = 3 but this can be finetuned by the user depending on the profile of their data.
      **/
-    private final int nGramSize;
+    private final int nGramSize = 3;
 
     /**
      * GetKey<V> is the lambda expression/functional interface that associates to each document of type V its searchable String key
@@ -40,6 +42,29 @@ public class QuicksearchIndex<V> {
     @FunctionalInterface
     public interface GetKey<V> {
         String get(V document);
+    }
+
+    public static class Keys {
+        /**
+         * Keys::keys concatenates String key operations to make it easier to index on multiple keys for a same document
+         */
+        @SafeVarargs
+        public static<U> GetKey<U> keys(GetKey<U>... keys) {
+            return (doc -> {
+                StringBuilder sb = new StringBuilder();
+
+                for (GetKey<U> keyMap : keys) {
+                    String key = keyMap.get(doc);
+
+                    if (key != null) {
+                        sb.append(key);
+                        sb.append(" ");
+                    }
+                }
+
+                return sb.toString();
+            });
+        }
     }
 
     /**
@@ -53,27 +78,18 @@ public class QuicksearchIndex<V> {
     }
 
     /**
-     * Creates a QuicksearchIndex with nGramSize = 3, no filter and associates as a key to each document its string representation using toString()
+     * Creates a QuicksearchIndex with no filter and associates as a key to each document its string representation using toString()
      */
     private QuicksearchIndex() {
         this(Object::toString);
     }
 
     /**
-     * Creates a QuicksearchIndex with nGramSize = 3 and no filter
+     * Creates a QuicksearchIndex and no filter
      * @param getKey associates to each document of type V its searchable String key
      */
     private QuicksearchIndex(GetKey<V> getKey) {
-        this(getKey, 3,  s -> s);
-    }
-
-    /**
-     * Creates a QuicksearchIndex with no filter
-     * @param getKey associates to each document of type V its searchable String key
-     * @param nGramSize size of the n-grams stored in the index
-     */
-    private QuicksearchIndex(GetKey<V> getKey, int nGramSize) {
-        this(getKey, nGramSize, s -> s);
+        this(getKey,  s -> s);
     }
 
     /**
@@ -84,18 +100,6 @@ public class QuicksearchIndex<V> {
      *            s -> Normalizer.normalize(s, Normalizer.Form.NFD)
      */
     private QuicksearchIndex(GetKey<V> getKey, Filter filter) {
-        this(getKey, 3,  filter);
-    }
-
-    /**
-     *
-     * @param getKey associates to each document of type V its searchable String key
-     * @param nGramSize size of the n-grams stored in the index
-     * @param filter is the lambda expression/functional interface that normalizes the text at index time and query time
-     *  Example : s -> s.toLowercase().trim()
-     *            s -> Normalizer.normalize(s, Normalizer.Form.NFD)
-     */
-    private QuicksearchIndex(GetKey<V> getKey, int nGramSize, Filter filter) {
         if (getKey == null) {
             throw new NoSuchElementException("getKey cannot be null");
         }
@@ -104,14 +108,9 @@ public class QuicksearchIndex<V> {
             throw new NoSuchElementException("filter cannot be null");
         }
 
-        if (nGramSize <= 0) {
-            throw new NoSuchElementException("nGramSize should at least be greater or equal than 1");
-        }
-
         this.invertedIndex = new HashMap<>();
         this.getKey = getKey;
         this.list = new ArrayList<>();
-        this.nGramSize = nGramSize;
         this.filter = filter;
     }
 
@@ -144,17 +143,6 @@ public class QuicksearchIndex<V> {
             return this;
         }
 
-
-        /**
-         * Sets the length of the n-gram stored in the inverted index.
-         * @param nGramSize is the size of the n-grams stored in the index
-         * @return the builder
-         */
-        public Builder<V> nGramSize(int nGramSize) {
-            this.nGramSize = nGramSize;
-            return this;
-        }
-
         /**
          * Builds the index object.
          * @return a QuicksearchIndex<V> with options provided in the builder.
@@ -162,7 +150,6 @@ public class QuicksearchIndex<V> {
         public QuicksearchIndex<V> build() {
             return new QuicksearchIndex<>(
                 getKey,
-                nGramSize,
                 filter
             );
         }
@@ -187,7 +174,7 @@ public class QuicksearchIndex<V> {
 
         int docId = this.list.size() - 1;
 
-        for (String gram : getNGrams(this.filter.filter(this.getKey.get(document)))) {
+        for (Long gram : getNGrams(this.filter.filter(this.getKey.get(document)))) {
             this.invertedIndex
                 .computeIfAbsent(gram, k -> new IntOpenHashSet())
                 .add(docId);
@@ -208,7 +195,7 @@ public class QuicksearchIndex<V> {
             return false;
         }
 
-        for (String gram : getNGrams(this.filter.filter(this.getKey.get(document)))) {
+        for (Long gram : getNGrams(this.filter.filter(this.getKey.get(document)))) {
             this.invertedIndex.get(gram).remove(docId);
         }
 
@@ -250,6 +237,7 @@ public class QuicksearchIndex<V> {
 
         // Fallback
         if (filteredSubstring.length() < nGramSize) {
+
             return list.stream()
                 .filter(document -> this.filter.filter(getKey.get(document)).contains(filteredSubstring))
                 .collect(Collectors.toSet());
@@ -290,20 +278,20 @@ public class QuicksearchIndex<V> {
      * @param text is the String to analyze
      * @return the set of n-grams for the given text after normalization
      */
-    public Set<String> analyze(String text) {
-        return getNGrams(this.filter.filter(text));
+    public Stream<String> analyze(String text) {
+        LongOpenHashSet ngrams = getNGrams(this.filter.filter(text));
+        return ngrams.stream().map(this::extractNGram);
     }
 
     private Stream<V> findCandidates(String substring) {
-        Set<String> nGrams = getNGrams(substring);
+        LongOpenHashSet nGrams = getNGrams(substring);
 
         if (nGrams.isEmpty()) {
             return Stream.of();
         }
 
         // for every nGram only keep documents containing nGram
-        Iterator<String> iterator = nGrams.iterator();
-
+        LongIterator iterator = nGrams.iterator();
         IntOpenHashSet first = this.invertedIndex.get(iterator.next());
 
         if (first == null) {
@@ -326,15 +314,37 @@ public class QuicksearchIndex<V> {
         return candidates.stream().map(docId -> this.list.get(docId));
     }
 
-    private Set<String> getNGrams(String text) {
-        Set<String> nGrams = new HashSet<>();
+    private LongOpenHashSet getNGrams(String text) {
+        LongOpenHashSet nGrams = new LongOpenHashSet();
 
         for (int i = 0; i <= text.length() - nGramSize; i++) {
-            String gram = text.substring(i, i + nGramSize);
+            long gram = getNGramCode(text, i);
 
             nGrams.add(gram);
         }
 
         return nGrams;
+    }
+
+    private long getNGramCode(String text, int i) {
+        int length = text.length();
+
+        return getNGramCode(
+            text.charAt(i),
+            text.charAt(i + 1),
+            text.charAt(i + 2)
+        );
+    }
+
+    private String extractNGram(long nGramCode) {
+        char c0 = (char) ((nGramCode >> 32) & 0xFFFF);
+        char c1 = (char) ((nGramCode >> 16) & 0xFFFF);
+        char c2 = (char) (nGramCode & 0xFFFF);
+
+        return new String(new char[]{c0, c1, c2});
+    }
+
+    private long getNGramCode(char c0, char c1, char c2) {
+        return ((long) c0 << 32) | ((long) c1 << 16) | c2;
     }
 }

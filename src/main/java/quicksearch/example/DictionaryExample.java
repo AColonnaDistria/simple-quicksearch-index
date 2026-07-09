@@ -19,7 +19,7 @@ public class DictionaryExample {
 
         System.out.println("[Indexing]");
 
-        for (String word : Files.readAllLines(Paths.get("data/dico.txt"))) {
+        for (String word : Files.readAllLines(Paths.get("data/words.txt"))) {
             index.add(word);
         }
         System.out.println("[End Indexing]");
