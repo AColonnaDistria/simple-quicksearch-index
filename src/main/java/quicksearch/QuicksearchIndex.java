@@ -5,6 +5,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
@@ -12,7 +13,7 @@ public class QuicksearchIndex<V> {
     /**
      * The inverted index contains all of the n-grams that points to a set of documents such that the key of the documents contains the n-grams
     **/
-    private final HashMap<Long, IntOpenHashSet> invertedIndex;
+    private final Long2ObjectOpenHashMap<IntOpenHashSet> invertedIndex;
 
     /**
      * The list contains an ordered version of all documents
@@ -108,7 +109,7 @@ public class QuicksearchIndex<V> {
             throw new NoSuchElementException("filter cannot be null");
         }
 
-        this.invertedIndex = new HashMap<>();
+        this.invertedIndex = new Long2ObjectOpenHashMap<>();
         this.getKey = getKey;
         this.list = new ArrayList<>();
         this.filter = filter;
